@@ -1,8 +1,15 @@
 import { createApp } from './app';
 import { env } from './config/env';
+import { ensureInitialSeed } from './utils/ensureSeed';
 
 const app = createApp();
 
-app.listen(env.PORT, () => {
-  console.log(`SahajLedger API running on http://localhost:${env.PORT}`);
-});
+ensureInitialSeed()
+  .catch((err) => {
+    console.error('Initial seed check failed:', err);
+  })
+  .finally(() => {
+    app.listen(env.PORT, () => {
+      console.log(`SahajLedger API running on http://localhost:${env.PORT}`);
+    });
+  });
