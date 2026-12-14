@@ -7,7 +7,15 @@ const envSchema = z.object({
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   JWT_SECRET: z.string().min(16, 'JWT_SECRET must be at least 16 characters'),
   PORT: z.coerce.number().int().positive().default(4000),
-  FRONTEND_URL: z.string().url().default('http://localhost:5173'),
+  FRONTEND_URL: z
+    .string()
+    .optional()
+    .transform((val) => {
+      const trimmed = val?.trim();
+      if (!trimmed) return 'http://localhost:5173';
+      if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
+      return `https://${trimmed}`;
+    }),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
 });
 
