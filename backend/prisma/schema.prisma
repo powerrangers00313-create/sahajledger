@@ -1,0 +1,391 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  COLLECTOR
+}
+
+enum GroupStatus {
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+}
+
+enum MonthStatus {
+  UPCOMING
+  OPEN
+  CLOSED
+}
+
+enum InstallmentStatus {
+  UNPAID
+  PARTIAL
+  PAID
+  ADVANCE_PAID
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  BANK_TRANSFER
+  OTHER
+}
+
+enum PaymentStatus {
+  COMPLETED
+  REVERSED
+}
+
+enum AllocationType {
+  DIRECT
+  ADVANCE_ALLOCATION
+}
+
+enum PayoutStatus {
+  UNASSIGNED
+  ASSIGNED
+  CONFIRMED
+}
+
+enum ReminderStatus {
+  DRAFT
+  REVIEWED
+  APPROVED
+  WHATSAPP_OPENED
+  CANCELLED
+}
+
+enum TransactionType {
+  PAYMENT_IN
+  PAYMENT_REVERSAL
+  PAYOUT_OUT
+  COMMISSION
+}
+
+enum TransactionDirection {
+  CREDIT
+  DEBIT
+}
+
+enum BackupStatus {
+  CREATED
+  RESTORED
+  VERIFIED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  role         UserRole @default(COLLECTOR)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  groups             BhishiGroup[]
+  paymentsCreated    Payment[]           @relation("PaymentCreatedBy")
+  payoutsConfirmed   PayoutTransaction[] @relation("PayoutConfirmedBy")
+  remindersApproved  Reminder[]          @relation("ReminderApprovedBy")
+  transactions       Transaction[]
+  activityLogs       ActivityLog[]
+  backupRecords      BackupRecord[]
+
+  @@map("users")
+}
+
+model BhishiGroup {
+  id                          String      @id @default(cuid())
+  ownerId                     String      @map("owner_id")
+  name                        String
+  totalMembers                Int         @default(20) @map("total_members")
+  durationMonths              Int         @default(20) @map("duration_months")
+  basicInstallmentPaise       BigInt      @default(500000) @map("basic_installment_paise")
+  additionalContributionPaise BigInt      @default(100000) @map("additional_contribution_paise")
+  collectorCommissionPaise    BigInt      @default(500000) @map("collector_commission_paise")
+  startDate                   DateTime    @map("start_date")
+  collectionDay               Int         @default(15) @map("collection_day")
+  status                      GroupStatus @default(ACTIVE)
+  createdAt                   DateTime    @default(now()) @map("created_at")
+  updatedAt                   DateTime    @updatedAt @map("updated_at")
+
+  owner              User                 @relation(fields: [ownerId], references: [id])
+  members            Member[]
+  months             GroupMonth[]
+  installments       MonthlyInstallment[]
+  payments           Payment[]
+  paymentAllocations PaymentAllocation[]
+  payouts            Payout[]
+  payoutTransactions PayoutTransaction[]
+  reminders          Reminder[]
+  transactions       Transaction[]
+  activityLogs       ActivityLog[]
+  backupRecords      BackupRecord[]
+
+  @@index([ownerId])
+  @@map("bhishi_groups")
+}
+
+model Member {
+  id                  String   @id @default(cuid())
+  groupId             String   @map("group_id")
+  memberCode          String   @map("member_code")
+  fullName            String   @map("full_name")
+  mobile              String
+  address             String?  @db.Text
+  joiningDate         DateTime @map("joining_date")
+  assignedPayoutMonth Int?     @map("assigned_payout_month")
+  hasReceivedPayout   Boolean  @default(false) @map("has_received_payout")
+  confirmedPayoutMonth Int?    @map("confirmed_payout_month")
+  advanceBalancePaise BigInt   @default(0) @map("advance_balance_paise")
+  notes               String?  @db.Text
+  isArchived          Boolean  @default(false) @map("is_archived")
+  isDemo              Boolean  @default(false) @map("is_demo")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  group              BhishiGroup          @relation(fields: [groupId], references: [id])
+  installments       MonthlyInstallment[]
+  payments           Payment[]
+  assignedPayouts    Payout[]             @relation("AssignedPayoutMember")
+  confirmedPayouts   Payout[]             @relation("ConfirmedPayoutMember")
+  payoutTransactions PayoutTransaction[]
+  reminders          Reminder[]
+  transactions       Transaction[]
+
+  @@unique([groupId, memberCode])
+  @@index([groupId, isArchived])
+  @@index([groupId, fullName])
+  @@map("members")
+}
+
+model GroupMonth {
+  id                      String      @id @default(cuid())
+  groupId                 String      @map("group_id")
+  monthNumber             Int         @map("month_number")
+  collectionDate          DateTime    @map("collection_date")
+  activeMembersCount      Int         @default(0) @map("active_members_count")
+  previousRecipientsCount Int         @default(0) @map("previous_recipients_count")
+  expectedCollectionPaise BigInt      @map("expected_collection_paise")
+  commissionPaise         BigInt      @map("commission_paise")
+  expectedPayoutPaise     BigInt      @map("expected_payout_paise")
+  status                  MonthStatus @default(UPCOMING)
+  createdAt               DateTime    @default(now()) @map("created_at")
+  updatedAt               DateTime    @updatedAt @map("updated_at")
+
+  group        BhishiGroup          @relation(fields: [groupId], references: [id])
+  installments MonthlyInstallment[]
+  payout       Payout?
+  reminders    Reminder[]
+
+  @@unique([groupId, monthNumber])
+  @@index([groupId, status])
+  @@map("group_months")
+}
+
+model MonthlyInstallment {
+  id                  String            @id @default(cuid())
+  groupId             String            @map("group_id")
+  groupMonthId        String            @map("group_month_id")
+  memberId            String            @map("member_id")
+  requiredAmountPaise BigInt            @map("required_amount_paise")
+  paidAmountPaise     BigInt            @default(0) @map("paid_amount_paise")
+  status              InstallmentStatus @default(UNPAID)
+  createdAt           DateTime          @default(now()) @map("created_at")
+  updatedAt           DateTime          @updatedAt @map("updated_at")
+
+  group       BhishiGroup         @relation(fields: [groupId], references: [id])
+  groupMonth  GroupMonth          @relation(fields: [groupMonthId], references: [id])
+  member      Member              @relation(fields: [memberId], references: [id])
+  allocations PaymentAllocation[]
+
+  @@unique([groupMonthId, memberId])
+  @@index([groupId, memberId])
+  @@index([groupId, status])
+  @@map("monthly_installments")
+}
+
+model Payment {
+  id                   String        @id @default(cuid())
+  groupId              String        @map("group_id")
+  memberId             String        @map("member_id")
+  transactionRef       String        @unique @map("transaction_ref")
+  idempotencyKey       String        @unique @map("idempotency_key")
+  totalAmountPaise     BigInt        @map("total_amount_paise")
+  allocatedAmountPaise BigInt        @default(0) @map("allocated_amount_paise")
+  advanceAmountPaise   BigInt        @default(0) @map("advance_amount_paise")
+  method               PaymentMethod
+  upiReference         String?       @map("upi_reference")
+  notes                String?       @db.Text
+  status               PaymentStatus @default(COMPLETED)
+  reversedPaymentId    String?       @unique @map("reversed_payment_id")
+  reversalReason       String?       @db.Text @map("reversal_reason")
+  paymentDate          DateTime      @default(now()) @map("payment_date")
+  isDemo               Boolean       @default(false) @map("is_demo")
+  createdById          String        @map("created_by_id")
+  createdAt            DateTime      @default(now()) @map("created_at")
+
+  group           BhishiGroup         @relation(fields: [groupId], references: [id])
+  member          Member              @relation(fields: [memberId], references: [id])
+  createdBy       User                @relation("PaymentCreatedBy", fields: [createdById], references: [id])
+  reversedPayment Payment?            @relation("PaymentReversal", fields: [reversedPaymentId], references: [id])
+  reversingEntry  Payment?            @relation("PaymentReversal")
+  allocations     PaymentAllocation[]
+
+  @@index([groupId, memberId])
+  @@index([groupId, paymentDate])
+  @@map("payments")
+}
+
+model PaymentAllocation {
+  id             String         @id @default(cuid())
+  groupId        String         @map("group_id")
+  paymentId      String         @map("payment_id")
+  installmentId  String         @map("installment_id")
+  amountPaise    BigInt         @map("amount_paise")
+  allocationType AllocationType @default(DIRECT) @map("allocation_type")
+  isReversed     Boolean        @default(false) @map("is_reversed")
+  createdAt      DateTime       @default(now()) @map("created_at")
+
+  group       BhishiGroup        @relation(fields: [groupId], references: [id])
+  payment     Payment            @relation(fields: [paymentId], references: [id])
+  installment MonthlyInstallment @relation(fields: [installmentId], references: [id])
+
+  @@index([groupId, installmentId])
+  @@index([paymentId])
+  @@map("payment_allocations")
+}
+
+model Payout {
+  id                  String       @id @default(cuid())
+  groupId             String       @map("group_id")
+  groupMonthId        String       @unique @map("group_month_id")
+  assignedMemberId    String?      @map("assigned_member_id")
+  confirmedMemberId   String?      @map("confirmed_member_id")
+  expectedAmountPaise BigInt       @map("expected_amount_paise")
+  actualAmountPaise   BigInt?      @map("actual_amount_paise")
+  status              PayoutStatus @default(UNASSIGNED)
+  assignedAt          DateTime?    @map("assigned_at")
+  confirmedAt         DateTime?    @map("confirmed_at")
+  createdAt           DateTime     @default(now()) @map("created_at")
+  updatedAt           DateTime     @updatedAt @map("updated_at")
+
+  group             BhishiGroup        @relation(fields: [groupId], references: [id])
+  groupMonth        GroupMonth         @relation(fields: [groupMonthId], references: [id])
+  assignedMember    Member?            @relation("AssignedPayoutMember", fields: [assignedMemberId], references: [id])
+  confirmedMember   Member?            @relation("ConfirmedPayoutMember", fields: [confirmedMemberId], references: [id])
+  payoutTransaction PayoutTransaction?
+
+  @@index([groupId, status])
+  @@map("payouts")
+}
+
+model PayoutTransaction {
+  id             String        @id @default(cuid())
+  groupId        String        @map("group_id")
+  payoutId       String        @unique @map("payout_id")
+  memberId       String        @map("member_id")
+  receiptNumber  String        @unique @map("receipt_number")
+  idempotencyKey String        @unique @map("idempotency_key")
+  amountPaise    BigInt        @map("amount_paise")
+  method         PaymentMethod
+  reference      String?
+  notes          String?       @db.Text
+  confirmedById  String        @map("confirmed_by_id")
+  paidAt         DateTime      @default(now()) @map("paid_at")
+  createdAt      DateTime      @default(now()) @map("created_at")
+
+  group       BhishiGroup @relation(fields: [groupId], references: [id])
+  payout      Payout      @relation(fields: [payoutId], references: [id])
+  member      Member      @relation(fields: [memberId], references: [id])
+  confirmedBy User        @relation("PayoutConfirmedBy", fields: [confirmedById], references: [id])
+
+  @@index([groupId, memberId])
+  @@map("payout_transactions")
+}
+
+model Reminder {
+  id                 String         @id @default(cuid())
+  groupId            String         @map("group_id")
+  memberId           String         @map("member_id")
+  groupMonthId       String         @map("group_month_id")
+  pendingAmountPaise BigInt         @map("pending_amount_paise")
+  messageText        String         @db.Text @map("message_text")
+  status             ReminderStatus @default(DRAFT)
+  scheduledDate      DateTime?      @map("scheduled_date")
+  approvedById       String?        @map("approved_by_id")
+  approvedAt         DateTime?      @map("approved_at")
+  openedAt           DateTime?      @map("opened_at")
+  createdAt          DateTime       @default(now()) @map("created_at")
+  updatedAt          DateTime       @updatedAt @map("updated_at")
+
+  group      BhishiGroup @relation(fields: [groupId], references: [id])
+  member     Member      @relation(fields: [memberId], references: [id])
+  groupMonth GroupMonth  @relation(fields: [groupMonthId], references: [id])
+  approvedBy User?       @relation("ReminderApprovedBy", fields: [approvedById], references: [id])
+
+  @@index([groupId, status])
+  @@map("reminders")
+}
+
+model Transaction {
+  id          String               @id @default(cuid())
+  groupId     String               @map("group_id")
+  memberId    String?              @map("member_id")
+  type        TransactionType
+  referenceId String               @map("reference_id")
+  amountPaise BigInt               @map("amount_paise")
+  direction   TransactionDirection
+  description String               @db.Text
+  isDemo      Boolean              @default(false) @map("is_demo")
+  occurredAt  DateTime             @default(now()) @map("occurred_at")
+  createdById String               @map("created_by_id")
+
+  group     BhishiGroup @relation(fields: [groupId], references: [id])
+  member    Member?     @relation(fields: [memberId], references: [id])
+  createdBy User        @relation(fields: [createdById], references: [id])
+
+  @@index([groupId, occurredAt])
+  @@index([groupId, memberId])
+  @@map("transactions")
+}
+
+model ActivityLog {
+  id         String   @id @default(cuid())
+  groupId    String?  @map("group_id")
+  userId     String   @map("user_id")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String   @map("entity_id")
+  metadata   Json?    @db.Json
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  group BhishiGroup? @relation(fields: [groupId], references: [id])
+  user  User         @relation(fields: [userId], references: [id])
+
+  @@index([groupId, createdAt])
+  @@index([userId, createdAt])
+  @@map("activity_logs")
+}
+
+model BackupRecord {
+  id          String       @id @default(cuid())
+  groupId     String?      @map("group_id")
+  fileName    String       @map("file_name")
+  checksum    String
+  sizeBytes   BigInt       @map("size_bytes")
+  status      BackupStatus @default(CREATED)
+  createdById String       @map("created_by_id")
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  group     BhishiGroup? @relation(fields: [groupId], references: [id])
+  createdBy User         @relation(fields: [createdById], references: [id])
+
+  @@index([groupId, createdAt])
+  @@map("backup_records")
+}
